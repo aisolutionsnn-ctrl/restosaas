@@ -1,0 +1,677 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+}
+
+// ─────────────────────────────────────────────
+// TENANT (Restaurant / White-Label client)
+// ─────────────────────────────────────────────
+model Tenant {
+  id             String  @id @default(cuid())
+  name           String
+  slug           String  @unique
+  customDomain   String? @unique
+  plan           Plan    @default(STARTER)
+  isActive       Boolean @default(true)
+
+  // Branding
+  primaryColor   String  @default("#E85D26")
+  secondaryColor String  @default("#1A1A2E")
+  accentColor    String  @default("#F5A623")
+  logoUrl        String?
+  bannerUrl      String?
+  fontFamily     String  @default("Sora")
+
+  // Contact
+  phone          String?
+  email          String?
+  address        String?
+  city           String?
+  country        String  @default("RS")
+  currency       String  @default("RSD")
+  timezone       String  @default("Europe/Belgrade")
+
+  // Business config
+  taxRate        Float   @default(10.0)
+  alcoholTaxRate Float   @default(20.0)
+  minOrderAmount Float   @default(0)
+  deliveryFee    Float   @default(200)
+  isOpen         Boolean @default(true)
+
+  // Stripe
+  stripeAccountId      String?
+  stripeOnboardingDone Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  staff          Staff[]
+  menuCategories MenuCategory[]
+  menuItems      MenuItem[]
+  ingredients    Ingredient[]
+  orders         Order[]
+  customers      Customer[]
+  deliveryZones  DeliveryZone[]
+  promotions     Promotion[]
+  happyHours     HappyHour[]
+  auditLogs      AuditLog[]
+  webhooks       Webhook[]
+  loyaltyConfig  LoyaltyConfig?
+  analytics      Analytics[]
+  taxCategories  TaxCategory[]
+  kdsStations    KdsStation[]
+
+  @@map("tenants")
+}
+
+enum Plan {
+  STARTER
+  GROWTH
+  ENTERPRISE
+}
+
+// ─────────────────────────────────────────────
+// STAFF
+// ─────────────────────────────────────────────
+model Staff {
+  id         String    @id @default(cuid())
+  tenantId   String
+  tenant     Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name       String
+  email      String
+  password   String
+  role       StaffRole @default(WAITER)
+  isActive   Boolean   @default(true)
+  avatarUrl  String?
+  phone      String?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  assignedOrders     Order[]              @relation("AssignedStaff")
+  auditLogs          AuditLog[]
+  courierAssignments CourierAssignment[]
+
+  @@unique([email, tenantId])
+  @@map("staff")
+}
+
+enum StaffRole {
+  SUPER_ADMIN
+  OWNER
+  MANAGER
+  KITCHEN
+  CASHIER
+  WAITER
+  COURIER
+}
+
+// ─────────────────────────────────────────────
+// CUSTOMER
+// ─────────────────────────────────────────────
+model Customer {
+  id           String       @id @default(cuid())
+  tenantId     String
+  tenant       Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name         String
+  email        String
+  phone        String?
+  avatarUrl    String?
+  password     String?
+  googleId     String?
+  appleId      String?
+  authProvider AuthProvider @default(EMAIL)
+
+  // Loyalty
+  loyaltyPoints Int  @default(0)
+  loyaltyTier   Tier @default(BRONZE)
+  totalSpent    Float @default(0)
+
+  // Push notifications
+  fcmToken  String?
+  apnsToken String?
+
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  orders    Order[]
+  cart      Cart?
+  reviews   Review[]
+  addresses CustomerAddress[]
+
+  @@unique([email, tenantId])
+  @@map("customers")
+}
+
+enum AuthProvider {
+  EMAIL
+  GOOGLE
+  APPLE
+}
+
+enum Tier {
+  BRONZE
+  SILVER
+  GOLD
+  VIP
+}
+
+model CustomerAddress {
+  id         String   @id @default(cuid())
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  label      String   @default("Home")
+  address    String
+  lat        Float?
+  lng        Float?
+  isDefault  Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  @@map("customer_addresses")
+}
+
+// ─────────────────────────────────────────────
+// MENU
+// ─────────────────────────────────────────────
+model MenuCategory {
+  id            String      @id @default(cuid())
+  tenantId      String
+  tenant        Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name          String
+  description   String?
+  imageUrl      String?
+  sortOrder     Int         @default(0)
+  isActive      Boolean     @default(true)
+  taxCategoryId String?
+  taxCategory   TaxCategory? @relation(fields: [taxCategoryId], references: [id])
+  kdsStationId  String?
+  kdsStation    KdsStation? @relation(fields: [kdsStationId], references: [id])
+
+  items     MenuItem[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("menu_categories")
+}
+
+model MenuItem {
+  id              String       @id @default(cuid())
+  tenantId        String
+  tenant          Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  categoryId      String
+  category        MenuCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  name            String
+  description     String?
+  imageUrl        String?
+  basePrice       Float
+  isActive        Boolean  @default(true)
+  isAvailable     Boolean  @default(true)
+  isFeatured      Boolean  @default(false)
+  preparationTime Int      @default(15)
+  calories        Int?
+  allergens       String[] @default([])
+  tags            String[] @default([])
+  sortOrder       Int      @default(0)
+  crossSellIds    String[] @default([])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  variations     ItemVariation[]
+  modifierGroups ModifierGroup[]
+  ingredients    MenuItemIngredient[]
+  orderItems     OrderItem[]
+  cartItems      CartItem[]
+
+  @@map("menu_items")
+}
+
+model ItemVariation {
+  id         String   @id @default(cuid())
+  menuItemId String
+  menuItem   MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  name       String
+  price      Float
+  isDefault  Boolean  @default(false)
+
+  @@map("item_variations")
+}
+
+model ModifierGroup {
+  id         String     @id @default(cuid())
+  menuItemId String
+  menuItem   MenuItem   @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  name       String
+  required   Boolean    @default(false)
+  minSelect  Int        @default(0)
+  maxSelect  Int        @default(1)
+  isMultiple Boolean    @default(false)
+
+  modifiers Modifier[]
+
+  @@map("modifier_groups")
+}
+
+model Modifier {
+  id              String        @id @default(cuid())
+  modifierGroupId String
+  modifierGroup   ModifierGroup @relation(fields: [modifierGroupId], references: [id], onDelete: Cascade)
+  name            String
+  price           Float         @default(0)
+  isDefault       Boolean       @default(false)
+
+  @@map("modifiers")
+}
+
+// ─────────────────────────────────────────────
+// INGREDIENTS & INVENTORY
+// ─────────────────────────────────────────────
+model Ingredient {
+  id            String   @id @default(cuid())
+  tenantId      String
+  tenant        Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name          String
+  unit          String   @default("g")
+  stockQuantity Float    @default(0)
+  minThreshold  Float    @default(0)
+  costPerUnit   Float    @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  menuItems MenuItemIngredient[]
+
+  @@map("ingredients")
+}
+
+model MenuItemIngredient {
+  id           String     @id @default(cuid())
+  menuItemId   String
+  menuItem     MenuItem   @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  ingredientId String
+  ingredient   Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Cascade)
+  quantity     Float
+
+  @@unique([menuItemId, ingredientId])
+  @@map("menu_item_ingredients")
+}
+
+// ─────────────────────────────────────────────
+// ORDERS
+// ─────────────────────────────────────────────
+model Order {
+  id            String        @id @default(cuid())
+  tenantId      String
+  tenant        Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customerId    String?
+  customer      Customer?     @relation(fields: [customerId], references: [id])
+  staffId       String?
+  staff         Staff?        @relation("AssignedStaff", fields: [staffId], references: [id])
+  orderNumber   Int
+  status        OrderStatus   @default(PENDING)
+  type          OrderType     @default(DELIVERY)
+  paymentStatus PaymentStatus @default(PENDING)
+  paymentMethod PaymentMethod @default(CARD)
+
+  subtotal      Float
+  deliveryFee   Float   @default(0)
+  discountAmount Float  @default(0)
+  taxAmount     Float   @default(0)
+  tipAmount     Float   @default(0)
+  totalAmount   Float
+
+  stripePaymentIntentId String?
+  stripeRefundId        String?
+
+  deliveryAddress String?
+  deliveryLat     Float?
+  deliveryLng     Float?
+  deliveryNote    String?
+  estimatedDeliveryTime DateTime?
+  actualDeliveryTime    DateTime?
+  estimatedPrepTime     Int     @default(20)
+
+  guestName   String?
+  guestPhone  String?
+  guestEmail  String?
+  tableNumber String?
+
+  promotionId          String?
+  promotion            Promotion? @relation(fields: [promotionId], references: [id])
+  promoCode            String?
+  loyaltyPointsEarned  Int        @default(0)
+  loyaltyPointsUsed    Int        @default(0)
+
+  notes        String?
+  cancelReason String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  items         OrderItem[]
+  statusHistory OrderStatusHistory[]
+  courier       CourierAssignment?
+
+  @@unique([tenantId, orderNumber])
+  @@map("orders")
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  PREPARING
+  READY
+  PICKED_UP
+  ON_THE_WAY
+  DELIVERED
+  CANCELLED
+  REFUNDED
+}
+
+enum OrderType {
+  DELIVERY
+  PICKUP
+  DINE_IN
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  PARTIALLY_REFUNDED
+  REFUNDED
+  FAILED
+}
+
+enum PaymentMethod {
+  CARD
+  CASH
+  APPLE_PAY
+  GOOGLE_PAY
+  LOYALTY_POINTS
+}
+
+model OrderStatusHistory {
+  id        String      @id @default(cuid())
+  orderId   String
+  order     Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  status    OrderStatus
+  note      String?
+  changedBy String?
+  createdAt DateTime    @default(now())
+
+  @@map("order_status_history")
+}
+
+model OrderItem {
+  id          String     @id @default(cuid())
+  orderId     String
+  order       Order      @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  menuItemId  String
+  menuItem    MenuItem   @relation(fields: [menuItemId], references: [id])
+  variationId String?
+  name        String
+  price       Float
+  quantity    Int
+  modifiers   Json       @default("[]")
+  notes       String?
+  status      ItemStatus @default(PENDING)
+
+  @@map("order_items")
+}
+
+enum ItemStatus {
+  PENDING
+  PREPARING
+  READY
+  SERVED
+}
+
+// ─────────────────────────────────────────────
+// CART
+// ─────────────────────────────────────────────
+model Cart {
+  id         String     @id @default(cuid())
+  customerId String     @unique
+  customer   Customer   @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  updatedAt  DateTime   @updatedAt
+
+  items CartItem[]
+
+  @@map("carts")
+}
+
+model CartItem {
+  id          String   @id @default(cuid())
+  cartId      String
+  cart        Cart     @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  menuItemId  String
+  menuItem    MenuItem @relation(fields: [menuItemId], references: [id])
+  variationId String?
+  quantity    Int
+  modifiers   Json     @default("[]")
+  notes       String?
+
+  @@map("cart_items")
+}
+
+// ─────────────────────────────────────────────
+// COURIER ASSIGNMENT
+// ─────────────────────────────────────────────
+model CourierAssignment {
+  id          String   @id @default(cuid())
+  orderId     String   @unique
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  courierId   String
+  courier     Staff    @relation(fields: [courierId], references: [id])
+  assignedAt  DateTime @default(now())
+  pickedUpAt  DateTime?
+  deliveredAt DateTime?
+  currentLat  Float?
+  currentLng  Float?
+  lastLocationUpdate DateTime?
+  podImageUrl  String?
+  podSignature String?
+
+  @@map("courier_assignments")
+}
+
+// ─────────────────────────────────────────────
+// DELIVERY ZONES
+// ─────────────────────────────────────────────
+model DeliveryZone {
+  id          String  @id @default(cuid())
+  tenantId    String
+  tenant      Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name        String
+  polygon     Json
+  deliveryFee Float
+  minOrder    Float   @default(0)
+  estimatedMin Int    @default(30)
+  isActive    Boolean @default(true)
+  color       String  @default("#3B82F6")
+
+  @@map("delivery_zones")
+}
+
+// ─────────────────────────────────────────────
+// PROMOTIONS
+// ─────────────────────────────────────────────
+model Promotion {
+  id           String        @id @default(cuid())
+  tenantId     String
+  tenant       Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name         String
+  code         String?
+  type         PromotionType
+  discountPct  Float?
+  discountAmt  Float?
+  minOrderAmt  Float         @default(0)
+  maxUses      Int?
+  usedCount    Int           @default(0)
+  maxPerUser   Int           @default(1)
+  isActive     Boolean       @default(true)
+  startsAt     DateTime?
+  expiresAt    DateTime?
+  bogoBuyQty   Int?
+  bogoGetQty   Int?
+  bogoItemId   String?
+  applyToAll   Boolean       @default(true)
+  categoryIds  String[]      @default([])
+  itemIds      String[]      @default([])
+
+  orders    Order[]
+  createdAt DateTime @default(now())
+
+  @@map("promotions")
+}
+
+enum PromotionType {
+  PERCENTAGE
+  FIXED_AMOUNT
+  FREE_DELIVERY
+  BOGO
+  BUNDLE
+}
+
+// ─────────────────────────────────────────────
+// HAPPY HOUR
+// ─────────────────────────────────────────────
+model HappyHour {
+  id          String  @id @default(cuid())
+  tenantId    String
+  tenant      Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name        String
+  discountPct Float
+  startTime   String
+  endTime     String
+  daysOfWeek  Int[]
+  isActive    Boolean  @default(true)
+  appliesTo   String[] @default([])
+
+  @@map("happy_hours")
+}
+
+// ─────────────────────────────────────────────
+// TAX CATEGORIES
+// ─────────────────────────────────────────────
+model TaxCategory {
+  id         String  @id @default(cuid())
+  tenantId   String
+  tenant     Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name       String
+  rate       Float
+  isDefault  Boolean @default(false)
+
+  categories MenuCategory[]
+
+  @@map("tax_categories")
+}
+
+// ─────────────────────────────────────────────
+// LOYALTY CONFIG
+// ─────────────────────────────────────────────
+model LoyaltyConfig {
+  id              String @id @default(cuid())
+  tenantId        String @unique
+  tenant          Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  pointsPerDinar  Float  @default(0.1)
+  bronzeThreshold Int    @default(0)
+  silverThreshold Int    @default(500)
+  goldThreshold   Int    @default(2000)
+  vipThreshold    Int    @default(5000)
+  rewards         Json   @default("[]")
+
+  @@map("loyalty_configs")
+}
+
+// ─────────────────────────────────────────────
+// KDS STATIONS
+// ─────────────────────────────────────────────
+model KdsStation {
+  id         String  @id @default(cuid())
+  tenantId   String
+  tenant     Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name       String
+  color      String  @default("#3B82F6")
+  isActive   Boolean @default(true)
+
+  categories MenuCategory[]
+
+  @@map("kds_stations")
+}
+
+// ─────────────────────────────────────────────
+// AUDIT LOG
+// ─────────────────────────────────────────────
+model AuditLog {
+  id        String   @id @default(cuid())
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  staffId   String?
+  staff     Staff?   @relation(fields: [staffId], references: [id])
+  action    String
+  entity    String
+  entityId  String?
+  oldValue  Json?
+  newValue  Json?
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  @@map("audit_logs")
+}
+
+// ─────────────────────────────────────────────
+// WEBHOOKS
+// ─────────────────────────────────────────────
+model Webhook {
+  id          String   @id @default(cuid())
+  tenantId    String
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  url         String
+  events      String[]
+  secret      String
+  isActive    Boolean  @default(true)
+  lastStatus  Int?
+  lastFiredAt DateTime?
+  createdAt   DateTime @default(now())
+
+  @@map("webhooks")
+}
+
+// ─────────────────────────────────────────────
+// REVIEWS
+// ─────────────────────────────────────────────
+model Review {
+  id         String   @id @default(cuid())
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  orderId    String
+  rating     Int
+  comment    String?
+  createdAt  DateTime @default(now())
+
+  @@map("reviews")
+}
+
+// ─────────────────────────────────────────────
+// ANALYTICS (daily aggregates)
+// ─────────────────────────────────────────────
+model Analytics {
+  id              String   @id @default(cuid())
+  tenantId        String
+  tenant          Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  date            DateTime @db.Date
+  totalOrders     Int      @default(0)
+  totalRevenue    Float    @default(0)
+  averageOrder    Float    @default(0)
+  newCustomers    Int      @default(0)
+  cancelledOrders Int      @default(0)
+  topItemIds      String[] @default([])
+  peakHour        Int?
+
+  @@unique([tenantId, date])
+  @@map("analytics")
+}
